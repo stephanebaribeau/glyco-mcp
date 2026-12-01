@@ -167,4 +167,4 @@ Contributions are welcome, especially from people living with diabetes and healt
 
 ## License
 
-*To be determined.*
+Licensed under the [Apache License 2.0](LICENSE.txt).
