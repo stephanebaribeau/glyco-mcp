@@ -1,0 +1,172 @@
+"""Lecteur CSV générique pour les données de glucomètre.
+
+Format attendu (une ligne d'en-tête, puis une lecture par ligne) :
+
+    timestamp,value,unit,context,note
+    2026-11-01T07:15:00-05:00,6.2,mmol/L,fasting,
+    2026-11-01T12:40:00-05:00,HI,mmol/L,after_meal,gâteau de fête
+
+- timestamp : format ISO 8601. Le fuseau est recommandé; sinon on utilise
+  `default_tz`.
+- value     : un nombre (6.2 ou 6,2), ou LO / HI.
+- unit      : mmol/L ou mg/dL (optionnel, mmol/L par défaut).
+- context   : fasting, before_meal, after_meal, bedtime (optionnel).
+- note      : texte libre (optionnel).
+
+Les séparateurs « , » et « ; » sont acceptés tous les deux (Excel en
+français exporte souvent avec « ; »).
+"""
+
+from __future__ import annotations
+import csv
+from dataclasses import dataclass, field
+from datetime import datetime, tzinfo
+from pathlib import Path
+from glyco_mcp.models import (
+    GlucoseReading,
+    InvalidReadingError,
+    MealContext,
+    mgdl_to_mmol,
+)
+
+REQUIRED_COLUMNS = {"timestamp", "value"}
+
+#Accepte quelques variantes couurantes pour les unités.
+_UNITS_MMOL = {"", "mmol/l", "mmol", "mmoll"}
+_UNITS_MGDL = {"mg/dl", "mgdl", "mg"}
+
+#Accepte aussi des alias en français pour le context.
+_CONTEXT_ALIASES = {
+    "": MealContext.UNKNOWN,
+    "unknown": MealContext.UNKNOWN,
+    "fasting": MealContext.FASTING,
+    "a_jeun": MealContext.FASTING,
+    "à_jeun": MealContext.FASTING,
+    "before_meal": MealContext.BEFORE_MEAL,
+    "avant_repas": MealContext.BEFORE_MEAL,
+    "after_meal": MealContext.AFTER_MEAL,
+    "apres_repas": MealContext.AFTER_MEAL,
+    "après_repas": MealContext.AFTER_MEAL,
+    "bedtime": MealContext.BEDTIME,
+    "coucher": MealContext.BEDTIME,
+}
+
+@dataclass(frozen=True)
+class RowError:
+    """ Une ligne du fichier qui n'a pas pu être lue. """
+    line_number: int
+    message: str
+
+
+@dataclass
+class ReadResult:
+    """ Résultat de lecture: les lectures valides et les erreurs. """
+    readings: list[GlucoseReading] = field(default_factory=list)
+    errors: list[RowError] = field(default_factory=list)
+
+    @property
+    def ok(self) -> bool:
+        return not self.errors
+
+
+class CsvFormatError(ValueError):
+    """ Le fichier lui-même est inutilisable. """
+
+# Fonctions de parsing
+
+def parse_timestamp(raw: str, default_tz: tzinfo | None) -> datetime:
+    raw = raw.strip()
+    if not raw:
+        raise InvalidReadingError("timestamp vide")
+    try:
+        ts = datetime.fromisoformat(raw)
+    except ValueError:
+        raise InvalidReadingError(f"timestamp illisible : {raw!r}") from None
+    if ts.tzinfo is None:
+        if default_tz is None:
+            raise InvalidReadingError(f"timestamp sans fuseau horaire : {raw!r}"  "(passe default_tz au lecteur pour en imposer un)")
+        ts = ts.replace(tzinfo=default_tz)
+    return ts
+
+
+def parse_context(raw: str) -> MealContext:
+    key = raw.strip().lower().replace(" ", "_").replace("-", "_")
+    try:
+        return _CONTEXT_ALIASES[key]
+    except KeyError:
+        raise InvalidReadingError(f"contexte inconnu : {raw!r}") from None
+
+
+def parse_reading(row: dict[str, str], default_tz: tzinfo | None) -> GlucoseReading:
+    """ Transforme une ligne du CSV en GlucoseReading. """
+    timestamp = parse_timestamp(row.get("timestamp") or "", default_tz)
+    context= parse_context(row.get("context") or "")
+    note = (row.get("note") or "").strip() or None
+    unit = (row.get("unit") or "").strip().lower()
+    raw_value = (row.get("value") or "").strip()
+
+    common = {"context": context, "note": note}
+
+    # Cas spéciaux : l'appareil a affiché LO ou HI.
+    if raw_value.upper() == "LO":
+        return GlucoseReading.below_range(timestamp, **common)
+    if raw_value.upper() == "HI":
+        return GlucoseReading.above_range(timestamp, **common)
+
+    # Valeur numérique : accepte la virgule décimale (6,2)
+    try:
+        value = float(raw_value.replace(",", "."))
+    except ValueError:
+        raise InvalidReadingError(f"valeur illisible : {raw_value!r}") from None
+
+    if unit in _UNITS_MGDL:
+        value = mgdl_to_mmol(value)
+    elif unit not in _UNITS_MMOL:
+        raise InvalidReadingError(f"unité inconnue : {unit!r}")
+
+    return GlucoseReading(timestamp, value, **common)
+
+
+# Point d'entrée
+
+def _detect_delimiter(header_line: str) -> str:
+    return ";" if header_line.count(";") > header_line.count(",") else ","
+
+
+def read_csv(path: str | Path, default_tz: tzinfo | None = None) -> ReadResult:
+    """ Lit un fichier CSV de glucomètre.
+
+    Retourne toutes les lectures valides, triées par date, ainsi que la liste
+    des lignes rejetées avec la raison.
+    """
+    path = Path(path)
+    # utf-8-sig : enlève le « BOM » invisible qu'Excel ajoute au début.
+    with path.open(encoding="utf-8-sig", newline="") as f:
+        header_line = f.readline()
+        if not header_line.strip():
+            raise CsvFormatError(f"{path.name} est vide.")
+        f.seek(0)
+
+        reader = csv.DictReader(f, delimiter=_detect_delimiter(header_line))
+        # Normalise les noms de colonnes : « Timestamp » == « timestamp ».
+        reader.fieldnames = [name.strip().lower() for name in reader.fieldnames or []]
+
+        missing = REQUIRED_COLUMNS - set(reader.fieldnames)
+        if missing:
+            raise CsvFormatError(
+                f"Colonnes manquantes dans {path.name} : {', '.join(sorted(missing))}"
+            )
+
+        result = ReadResult()
+        for row in reader:
+            line = reader.line_num
+            if not any((v or "").strip() for v in row.values()):
+                continue  # ignore les lignes vides
+            try:
+                result.readings.append(parse_reading(row, default_tz))
+            except InvalidReadingError as e:
+                result.errors.append(RowError(line, str(e)))
+
+    result.readings.sort(key=lambda r: r.timestamp)
+    return result
+
