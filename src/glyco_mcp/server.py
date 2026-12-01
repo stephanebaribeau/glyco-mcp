@@ -1,6 +1,7 @@
 """ MCP server: exposes glucose analysis to AI assistants like Claude. """
 from __future__ import annotations
-from datetime import timedelta
+import os
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 from mcp.server.mcpserver import MCPServer
@@ -12,11 +13,34 @@ from glyco_mcp.readers.csv_reader import CsvFormatError, read_csv
 # How many rejected rows to show in detail (the total is always reported).
 MAX_ERRORS_SHOWN = 10
 
+# Where the user drops their meter exports.
+DATA_DIR_ENV = "GLYCO_DATA_DIR"
+DEFAULT_DATA_DIR_NAME = "glyco-data"
+
+def get_data_dir() -> Path:
+    """ The user's data folder: $GLYCO_DATA_DIR. """
+    configured = os.environ.get(DATA_DIR_ENV, "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / DEFAULT_DATA_DIR_NAME
+
+
+def resolve_file(file_path: str) -> Path:
+    """ A bare file name is looked up in the data folder. """
+    path = Path(file_path).expanduser()
+    if not path.is_absolute():
+        path = get_data_dir() / path
+    return path
+
+
+
 # Sent to the AI when it connects
 INSTRUCTIONS = """\
 glyco-mcp computes descriptive statistics on a person's blood glucose readings.
 
 Rules when using these tools:
+- When the person does not name a file, call list_glucose_files first and
+  use the most recent file. Refer to files by name; never ask for a path.
 - Every number you report must come from a tool result. Never estimate,
   recompute or invent glucose values or statistics.
 - Describe patterns (time of day, meal context, lows, highs, variability) in
@@ -36,6 +60,43 @@ REMINDER = (
 
 server = MCPServer(name="glyco-mcp", instructions=INSTRUCTIONS)
 
+
+
+@server.tool(
+    annotations=ToolAnnotations(
+        title="List glucose files",
+        read_only_hint=True,
+        open_world_hint=False,
+    )
+)
+def list_glucose_files() -> dict[str, Any]:
+    """ List the CSV files in the user's glucose data folder, newest first. """
+    folder = get_data_dir()
+    if not folder.is_dir():
+        raise ToolError(f"The data folder does not exist: {folder}. Create it and pyt your "
+                        f"meter's CSV exports in it, or set {DATA_DIR_ENV} to another folder."
+        )
+
+    files = sorted(
+        (p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".csv"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+
+    return {
+        "folder": str(folder),
+        "files": [
+            {
+                "name": p.name,
+                "modified": datetime.fromtimestamp(p.stat().st_mtime)
+                .astimezone()
+                .isoformat(timespec="minutes"),
+                "size_kb": round(p.stat().st_size / 1024, 1),
+            }
+            for p in files
+        ],
+    }
+
 @server.tool(
     annotations = ToolAnnotations(
         title="Summarize glucose readings",
@@ -43,7 +104,6 @@ server = MCPServer(name="glyco-mcp", instructions=INSTRUCTIONS)
         open_world_hint=False,
     )
 )
-
 def summarize_glucose_file(
     file_path: str,
     last_days: int | None = None,
@@ -68,9 +128,9 @@ def summarize_glucose_file(
         high: Hyperglycemia threshold in mmol/L (above = high).
         very_high: Level 2 hyperglycemia threshold in mmol/L (above = very high).
     """
-    path = Path(file_path).expanduser()
+    path = resolve_file(file_path)
     if path.suffix.lower() != ".csv":
-        raise ToolError(f"Only .csv file are supported, got : {path.name}")
+        raise ToolError(f"Only .csv files are supported, got: {path.name}")
     if not path.is_file():
         raise ToolError(f"File not found: {path}")
 
