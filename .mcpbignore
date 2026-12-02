@@ -1,0 +1,30 @@
+# Files left out of the .mcpb bundle.
+# Only what the server needs to run goes in: manifest.json, pyproject.toml,
+# README.md, LICENSE.txt and src/.
+
+# Never ship anyone's health data
+data/
+
+# Development only
+tests/
+scripts/
+.pytest_cache/
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.egg-info/
+
+# Visual Studio and git
+.vs/
+.git/
+.gitignore
+.gitattributes
+*.sln
+*.slnx
+*.pyproj
+*.user
+main.py
+
+# Previous bundles
+*.mcpb

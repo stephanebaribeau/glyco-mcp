@@ -36,6 +36,8 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include=".gitignore" />
+    <Content Include="Manifest.json" />
+    <Content Include=".mcpbignore" />
     <Content Include="pyproject.toml" />
     <Content Include="README.md" />
   </ItemGroup>
