@@ -7,25 +7,23 @@
 > [!WARNING]
 > **glyco-mcp is not a medical device.** It analyzes and explains data. It does not diagnose anything and **never** recommends insulin or medication doses. Never change your treatment without talking to your healthcare team.
 
-> [!NOTE]
-> **Under active development.** The data reader works; the analysis module and the MCP server are being built. See the [roadmap](#roadmap).
-
 ---
 
-## Why?
+## What it does
 
-Glucose meters and sensors produce hundreds of readings a month, but raw numbers say very little on their own. glyco-mcp helps answer questions like:
+Glucose meters produce hundreds of readings a month, but raw numbers say very little on their own. With glyco-mcp connected to Claude, you can simply ask:
 
-- *"Are my readings after dinner higher than after other meals?"*
+- *"How is my blood sugar doing?"*
+- *"Are my readings after dinner higher than after lunch?"*
 - *"What time of day do I have the most lows?"*
-- *"How did this month go compared to last month?"*
+- *"How did my last week go?"*
 
-Once connected to Claude (or any other MCP-compatible client), you ask your questions in natural language and get clear explanations based on your actual data.
+Claude finds your latest file, glyco-mcp computes the statistics, and Claude explains them in your own language.
 
 ## Project principles
 
-1. **Python computes, the AI explains.** Every number (averages, lows, time in range) is computed by tested Python code. The AI receives those results and interprets them. A language model is never trusted to do arithmetic on medical data.
-2. **Your data stays with you.** glyco-mcp runs on your own computer. No health data is ever sent to a project server.
+1. **Python computes, the AI explains.** Every number (averages, lows, variability) is computed by tested Python code. The AI receives those results and interprets them. A language model is never trusted to do arithmetic on medical data.
+2. **Your data stays with you.** glyco-mcp runs on your own computer. The project has no server and collects nothing.
 3. **Nothing is dropped silently.** An unreadable data row is always reported, with the reason. Knowing what is missing from an analysis matters as much as what is in it.
 4. **Analyze, don't prescribe.** The tool describes trends. Treatment decisions belong to the person and their healthcare team.
 
@@ -33,77 +31,89 @@ Once connected to Claude (or any other MCP-compatible client), you ask your ques
 
 | Feature | Status |
 |---|---|
-| Validated data model (time zones, units, LO/HI readings) | ✅ |
-| CSV reader for glucose meter exports (mmol/L and mg/dL) | ✅ |
-| Support for European/French-locale Excel exports (`;`, decimal comma, BOM) | ✅ |
-| Realistic sample data generator | ✅ |
-| Statistics: mean, variability, lows/highs, time-of-day breakdown | 🚧 |
-| MCP server for Claude | 📋 |
+| CSV reader for glucose meter exports (mmol/L and mg/dL, LO/HI readings) | ✅ |
+| Support for French-locale Excel exports (`;`, decimal comma, BOM) | ✅ |
+| Statistics: mean, SD, coefficient of variation, time in zones | ✅ |
+| Breakdowns by meal context, time of day, and both combined | ✅ |
+| Customizable glucose thresholds | ✅ |
+| Data folder: ask about "my readings" without typing file paths | ✅ |
+| MCP server for Claude Desktop and Claude Code | ✅ |
+| One-click install bundle (`.mcpb`) | ✅ |
+| Native OneTouch Reveal export support | 🙋 [help wanted](https://github.com/stephanebaribeau/glyco-mcp/issues) |
 | Continuous glucose monitors (Dexcom, FreeStyle Libre) | 📋 |
 | Nightscout integration | 📋 |
 
-✅ done · 🚧 in progress · 📋 planned
+✅ done · 🙋 help wanted · 📋 planned
 
 ## Installation
 
-Requirements: **Python 3.10 or later**.
+### Step 1: Create your data folder
+
+Create a folder named `glyco-data` in your home folder (for example `C:\Users\<you>\glyco-data` on Windows, or `/Users/<you>/glyco-data` on macOS), and save your glucose meter's CSV exports in it. See [Supported CSV format](#supported-csv-format).
+
+### Step 2: Connect glyco-mcp to Claude
+
+Pick the option that matches your setup.
+
+#### Option A: Claude Desktop, one-click install (recommended)
+
+1. Download `glyco-mcp-<version>.mcpb` from the [latest release](https://github.com/stephanebaribeau/glyco-mcp/releases/latest).
+2. In Claude Desktop, open **Settings → Extensions → Advanced settings → Install Extension…** and select the file. You can also double-click the file, or drag it into the Claude Desktop window.
+3. When asked, choose your `glyco-data` folder.
+
+Claude Desktop installs Python and all dependencies automatically. Nothing else to install.
+
+> **Don't see an Extensions page?** Some Claude Desktop setups don't offer it. Use Option B instead.
+
+#### Option B: Claude Desktop, manual configuration
+
+Requires **Python 3.10 or later**.
+
+1. Install glyco-mcp:
+   ```bash
+   pip install git+https://github.com/stephanebaribeau/glyco-mcp.git
+   ```
+2. Find the full path of your Python:
+   - Windows (PowerShell): `(Get-Command python).Source`
+   - macOS/Linux: `which python3`
+3. In Claude Desktop, open **Settings → Developer → Edit Config** and add a `mcpServers` block at the top of the file, keeping everything else:
+   ```json
+   {
+     "mcpServers": {
+       "glyco": {
+         "command": "C:\\Users\\<you>\\path\\to\\python.exe",
+         "args": ["-m", "glyco_mcp.server"],
+         "env": {
+           "GLYCO_DATA_DIR": "C:\\Users\\<you>\\glyco-data"
+         }
+       }
+     },
+     "...": "the rest of your existing settings"
+   }
+   ```
+   On Windows, write every `\` in a path as `\\` (JSON requires it). Mind the comma after the closing `}` of `mcpServers`.
+4. **Fully quit** Claude Desktop (on Windows: right-click its icon near the clock → Quit) and open it again.
+5. Back in **Settings → Developer**, `glyco` should show as running.
+
+> **Can't find the config file on Windows?** Depending on how Claude Desktop was installed, it can be in `%APPDATA%\Claude\`, in `%LOCALAPPDATA%\Claude-3p\`, or in a Microsoft Store folder under `%LOCALAPPDATA%\Packages\`. To find it:
+> ```powershell
+> Get-ChildItem $env:LOCALAPPDATA, $env:APPDATA -Recurse -Filter "claude_desktop_config.json" -ErrorAction SilentlyContinue | Select-Object FullName
+> ```
+
+#### Option C: Claude Code
+
+After installing glyco-mcp with `pip` (Option B, step 1):
 
 ```bash
-git clone https://github.com/stephanebaribeau/glyco-mcp.git
-cd glyco-mcp
-
-# Virtual environment (venv, conda, uv... your choice)
-python -m venv .venv
-# Windows:      .venv\Scripts\activate
-# macOS/Linux:  source .venv/bin/activate
-
-pip install -e ".[dev]"
+claude mcp add --scope user --env GLYCO_DATA_DIR=/path/to/glyco-data glyco -- /full/path/to/python -m glyco_mcp.server
+claude mcp list
 ```
 
-Check that everything works:
+`glyco` should show as connected.
 
-```bash
-pytest
-```
+### Step 3: Ask
 
-## Usage
-
-### 1. Generate sample data
-
-No real data needed to try it out:
-
-```bash
-python scripts/generate_sample.py
-```
-
-This creates `data/samples/fingerstick_sample.csv`: one month of **made-up** readings with a few hidden patterns to discover.
-
-### 2. Read a file
-
-```python
-from glyco_mcp.readers.csv_reader import read_csv
-
-result = read_csv("data/samples/fingerstick_sample.csv")
-
-print(f"{len(result.readings)} valid readings")
-
-for reading in result.readings[:3]:
-    print(reading.timestamp, reading.value_mmol, reading.context.value)
-
-# Rejected rows are always reported
-for error in result.errors:
-    print(f"Line {error.line_number}: {error.message}")
-```
-
-If your file has no time zone information, provide one:
-
-```python
-from zoneinfo import ZoneInfo
-
-result = read_csv("my_data.csv", default_tz=ZoneInfo("America/Toronto"))
-```
-
-> On Windows, `ZoneInfo` may require the `tzdata` package: `pip install tzdata`.
+Open a new conversation and ask *"How is my blood sugar doing?"*. Allow the glyco tools when Claude asks for permission.
 
 ## Supported CSV format
 
@@ -116,7 +126,7 @@ timestamp,value,unit,context,note
 
 | Column | Required | Values |
 |---|---|---|
-| `timestamp` | yes | ISO 8601 date, ideally with a time zone offset (`-05:00`) |
+| `timestamp` | yes | ISO 8601 date with a time zone offset (`-05:00`) |
 | `value` | yes | A number (`6.2` or `6,2`), or `LO` / `HI` |
 | `unit` | no | `mmol/L` (default) or `mg/dL` |
 | `context` | no | `fasting`, `before_meal`, `after_meal`, `bedtime` (French aliases such as `à jeun` and `coucher` are also accepted) |
@@ -124,46 +134,84 @@ timestamp,value,unit,context,note
 
 The delimiter can be `,` or `;`, and column names are case-insensitive.
 
-## Project structure
+Native support for meter-specific exports is coming. If you use a OneTouch meter, [you can help](https://github.com/stephanebaribeau/glyco-mcp/issues)!
 
-```
-glyco-mcp/
-├── src/glyco_mcp/
-│   ├── models.py          # GlucoseReading: the core data model
-│   ├── readers/           # Data readers (CSV now; Nightscout, Dexcom... later)
-│   ├── analysis/          # Statistics (pure Python, no AI)
-│   └── server.py          # MCP server: exposes the analysis to the AI
-├── tests/                 # pytest test suite
-├── scripts/               # Tools (sample data generator)
-└── data/samples/          # MADE-UP sample data
-```
+## Tools
 
-The core (`models`, `readers`, `analysis`) depends on neither MCP nor any AI, so it can be reused in a web app, a command-line tool, and so on.
+glyco-mcp gives Claude two read-only tools:
+
+| Tool | What it does |
+|---|---|
+| `list_glucose_files` | Lists the CSV files in your data folder, newest first. |
+| `summarize_glucose_file` | Computes statistics for one file: period, mean, SD, coefficient of variation, time in each zone, and breakdowns by meal context and time of day. Optional: analyze only the last N days, use custom thresholds. |
+
+Default thresholds (mmol/L): very low < 3.0, low < 4.0, high > 10.0, very high > 13.9. Targets are personal: ask Claude to use the ones agreed with your healthcare team.
 
 ## Privacy
 
 Blood glucose data is sensitive health information.
 
 - glyco-mcp runs **locally**. The project has no server and collects nothing.
-- When you use glyco-mcp with an AI assistant, the analysis results you ask about are sent to that AI provider under its own terms. Choose a provider you trust.
-- The project's `.gitignore` excludes the `data/` folder (except samples) so you don't publish your data by accident. **Never put real data in `data/samples/`.**
+- When you use glyco-mcp with Claude, the statistics Claude asks for are sent to Anthropic as part of your conversation, under Anthropic's terms. The raw CSV file is read on your computer.
+- If you contribute to the project: the `.gitignore` excludes the `data/` folder, and the `.mcpb` bundle never includes it. **Never put real data in `data/samples/`.**
+
+## Development
+
+```bash
+git clone https://github.com/stephanebaribeau/glyco-mcp.git
+cd glyco-mcp
+python -m venv .venv
+# Windows: .venv\Scripts\activate   ·   macOS/Linux: source .venv/bin/activate
+pip install -e ".[dev]"
+pytest
+```
+
+Useful scripts:
+
+```bash
+python scripts/generate_sample.py   # one month of MADE-UP readings with hidden patterns
+python scripts/summarize.py         # print the statistics of a CSV file
+```
+
+Build the `.mcpb` bundle (requires Node.js):
+
+```bash
+npm install -g @anthropic-ai/mcpb
+mcpb validate manifest.json
+mcpb pack . glyco-mcp-<version>.mcpb
+```
+
+### Project structure
+
+```
+glyco-mcp/
+├── src/glyco_mcp/
+│   ├── models.py          # GlucoseReading: the core data model
+│   ├── readers/           # Data readers (CSV)
+│   ├── analysis/          # Statistics (pure Python, no AI)
+│   └── server.py          # MCP server: exposes the analysis to the AI
+├── tests/                 # pytest test suite
+├── scripts/               # Sample data generator, summary script
+├── data/samples/          # MADE-UP sample data
+├── manifest.json          # .mcpb bundle description
+└── .mcpbignore            # Files left out of the bundle
+```
+
+The core (`models`, `readers`, `analysis`) depends on neither MCP nor any AI, so it can be reused in a web app, a command-line tool, and so on.
 
 ## Roadmap
 
-1. ~~Data model and CSV reader~~ ✅
-2. Statistics module (mean, standard deviation, coefficient of variation, lows/highs, time-of-day analysis)
-3. MCP server using the official Python SDK
-4. AI instructions (safety rules, tone, limits)
-5. Readers for continuous glucose monitors and Nightscout
-6. Reports for medical appointments
+- Native readers for popular meter exports (OneTouch Reveal first)
+- Continuous glucose monitor support (Dexcom, FreeStyle Libre) and Nightscout
+- A one-page report to bring to medical appointments
 
 ## Contributing
 
 Contributions are welcome, especially from people living with diabetes and healthcare professionals: your feedback on what is actually useful is invaluable.
 
-- Report a bug or suggest an idea by opening an *issue*.
-- For code: create a branch, add tests, make sure `pytest` passes, then open a *pull request*.
-- Is your meter's export format not recognized? Open an *issue* with an **anonymized** sample file (change the values and dates).
+- Report a bug or suggest an idea by opening an [issue](https://github.com/stephanebaribeau/glyco-mcp/issues).
+- For code: create a branch, add tests, make sure `pytest` passes, then open a pull request.
+- Is your meter's export format not supported? Open an issue with an **anonymized** sample (change the values and dates, remove names and serial numbers).
 
 ## License
 
