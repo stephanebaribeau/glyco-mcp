@@ -4,7 +4,8 @@
     <SchemaVersion>2.0</SchemaVersion>
     <ProjectGuid>19ab8bdc-5e8b-4778-a6ab-dd7d14111c2b</ProjectGuid>
     <ProjectHome>.</ProjectHome>
-    <StartupFile>glyco_mcp.py</StartupFile>
+    <StartupFile>
+    </StartupFile>
     <SearchPath>
     </SearchPath>
     <WorkingDirectory>.</WorkingDirectory>
@@ -21,7 +22,6 @@
     <EnableUnmanagedDebugging>false</EnableUnmanagedDebugging>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="glyco_mcp.py" />
     <Compile Include="scripts\generate_sample.py" />
     <Compile Include="src\glyco_mcp\analysis\stats.py" />
     <Compile Include="src\glyco_mcp\models.py" />
@@ -37,7 +37,7 @@
   <ItemGroup>
     <Content Include=".github\workflows\tests.yml" />
     <Content Include=".gitignore" />
-    <Content Include="Manifest.json" />
+    <Content Include="manifest.json" />
     <Content Include=".mcpbignore" />
     <Content Include="pyproject.toml" />
     <Content Include="README.md" />

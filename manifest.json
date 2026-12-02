@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "glyco-mcp",
   "display_name": "Glyco",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Analyze and explain your blood glucose readings in plain language. Local-first. Not a medical device.",
   "long_description": "Glyco reads blood glucose meter exports (CSV) from a folder on your computer and computes descriptive statistics: averages, variability, lows and highs, and patterns by meal and time of day. Claude then explains them in plain language.\n\n**Your data stays on your computer.** Glyco has no server and collects nothing.\n\n**Not a medical device.** Glyco describes trends. It never recommends insulin or medication doses. Always discuss treatment decisions with your healthcare team.",
   "author": {
