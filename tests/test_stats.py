@@ -129,6 +129,21 @@ def test_by_time_of_day(readings):
     assert evening.high_count == 2
 
 
+def test_by_context_and_time(readings):
+    s = summarize(readings)
+    afternoon = s.by_context_and_time[("after_meal", TimeOfDay.AFTERNOON)]
+    assert afternoon.count == 1
+    assert afternoon.high_count == 0
+    evening = s.by_context_and_time[("after_meal", TimeOfDay.EVENING)]
+    assert evening.count == 2
+    assert evening.high_count == 2
+
+
+def test_cross_tab_adds_up(readings):
+    s = summarize(readings)
+    assert sum(g.count  for g in s.by_context_and_time.values()) == s.count
+
+
 def test_order_does_not_matter(readings):
     assert summarize(readings) == summarize(list(reversed(readings)))
 
@@ -151,3 +166,6 @@ def test_to_dict_is_json_serializable(readings):
     assert '"unit": "mmol/L"' in text
     assert d["zones"]["in_range"] == {"count": 3, "percent": 50.0}
     assert d["by_time_of_day"]["evening"]["high_count"] == 2
+    cross = d["by_context_and_time_of_day"]
+    assert cross["after_meal"]["evening"]["high_count"] == 2
+    assert cross["after_meal"]["afternoon"]["count"] == 1

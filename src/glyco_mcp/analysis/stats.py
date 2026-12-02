@@ -95,6 +95,7 @@ class Summary:
     out_of_meter_range: int
     zones: dict[Zone, int]
     by_context: dict[str, GroupStats]
+    by_context_and_time: dict[tuple[str, TimeOfDay], GroupStats]
     by_time_of_day: dict[TimeOfDay, GroupStats]
     thresholds: Thresholds = field(default=DEFAULT_THRESHOLDS)
 
@@ -143,8 +144,17 @@ class Summary:
                 for z, p in self.zone_percentages().items()
             },
             "by_context": {k: group(g) for k, g in self.by_context.items()},
+            "by_context_and_time_of_day": self._cross_tab_dict(group),
             "by_time_of_day": {k.value: group(g) for k, g in self.by_time_of_day.items()},
         }
+
+    def _cross_tab_dict(self, group: Callable[[GroupStats], Any]) -> dict[str, Any]:
+        nested: dict[str, dict[str, Any]] = {}
+        for (context, tod), g in sorted(
+            self.by_context_and_time.items(), key=lambda kv: (kv[0][0], kv[0][1].value)
+        ):
+            nested.setdefault(context, {})[tod.value] = group(g)
+        return nested
 
 
 # Computation
@@ -202,6 +212,12 @@ def summarize(readings: Sequence[GlucoseReading], thresholds: Thresholds = DEFAU
         zones=zones,
         by_context=_group_by(ordered, lambda r: r.context.value, thresholds),
         by_time_of_day=_group_by(ordered, lambda r: TimeOfDay.from_datetime(r.timestamp), thresholds),
+        by_context_and_time=_group_by(
+            ordered,
+            lambda r: (r.context.value, TimeOfDay.from_datetime(r.timestamp)),
+            thresholds,
+        ),
         thresholds=thresholds,
     )
+    
 

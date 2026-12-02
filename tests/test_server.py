@@ -130,6 +130,7 @@ def test_tool_are_listed():
 
 def test_server_has_safety_instructions():
     assert "Never recommend insulin" in server.instructions
+    assert "Never combine two separate breakdowns" in server.instructions
 
 
 def test_call_through_server(csv_file):
