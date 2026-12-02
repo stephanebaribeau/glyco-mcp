@@ -35,6 +35,7 @@
     <Compile Include="tests\test_stats.py" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include=".github\workflows\tests.yml" />
     <Content Include=".gitignore" />
     <Content Include="Manifest.json" />
     <Content Include=".mcpbignore" />
@@ -42,8 +43,10 @@
     <Content Include="README.md" />
   </ItemGroup>
   <ItemGroup>
+    <Folder Include=".github\workflows\" />
     <Folder Include="data\" />
     <Folder Include="data\samples\" />
+    <Folder Include=".github\" />
     <Folder Include="scripts\" />
     <Folder Include="tests\" />
     <Folder Include="src\" />

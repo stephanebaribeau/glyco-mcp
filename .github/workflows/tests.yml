@@ -1,0 +1,53 @@
+# Runs the test suite on every push and pull request.
+# Results appear in the "Actions" tab of the repository on GitHub.
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false # keep running the other combinations if one fails
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python-version: ["3.10", "3.14"] # oldest supported and newest
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install glyco-mcp and test tools
+        run: pip install -e ".[dev]"
+
+      - name: Run the tests
+        run: pytest
+
+  bundle:
+    name: Check the .mcpb bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Validate manifest.json
+        run: npx --yes @anthropic-ai/mcpb validate manifest.json
+
+      - name: Build the bundle
+        run: npx --yes @anthropic-ai/mcpb pack . glyco-mcp.mcpb
+
+      - name: Make sure no data or tests are in the bundle
+        run: |
+          unzip -l glyco-mcp.mcpb
+          if unzip -l glyco-mcp.mcpb | grep -E " (data|tests)/"; then
+            echo "::error::The bundle contains data/ or tests/ files"
+            exit 1
+          fi
