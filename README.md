@@ -1,5 +1,5 @@
 # glyco-mcp
-
+[![Tests](https://github.com/stephanebaribeau/glyco-mcp/actions/workflows/tests.yml/badge.svg)](https://github.com/stephanebaribeau/glyco-mcp/actions/workflows/tests.yml)
 > An open-source MCP server that lets an AI assistant like Claude analyze and explain your blood glucose data in plain language.
 
 ---
