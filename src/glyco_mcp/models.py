@@ -9,7 +9,6 @@ import math
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from platform import invalidate_caches
 
 # Constantes
 
