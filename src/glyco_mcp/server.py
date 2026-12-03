@@ -4,14 +4,21 @@ import os
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from dataclasses import dataclass
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from glyco_mcp.analysis.findings import detect_findings
+from glyco_mcp.analysis.stats import (DEFAULT_THRESHOLDS, Summary, Thresholds, summarize,)
 from glyco_mcp.analysis.stats import DEFAULT_THRESHOLDS, Thresholds, summarize
-from glyco_mcp.readers.csv_reader import CsvFormatError, read_csv
+from glyco_mcp.readers.csv_reader import CsvFormatError, RowError, read_csv
+from glyco_mcp.report import LANGUAGES, render_report
 
 # How many rejected rows to show in detail (the total is always reported).
 MAX_ERRORS_SHOWN = 10
+
+# Reports are saved in this subfolder of the data folder.
+REPORTS_DIR_NAME = "reports"
 
 # Where the user drops their meter exports.
 DATA_DIR_ENV = "GLYCO_DATA_DIR"
@@ -52,11 +59,15 @@ Rules when using these tools:
 - Never recommend insulin doses, medication changes or treatment decisions.
   When a pattern deserves attention, suggest discussing it with the person's
   healthcare team.
-- Always reply in the person's language. Tool results are in English;
-  translate them, including error messages and zone names
 - If readings were rejected or out of meter range (LO/HI), mention it: the
   analysis may be incomplete.
 - Values are in mmol/L unless the person asks for mg/dL (multiply by 18).
+- Always reply in the person's language. Tool results are in English;
+  translate them, including error messages and zone names.
+- When the person wants something to bring to a medical appointment, use
+  create_report (in their language if French or English), then tell them
+  where the file is and how to print it. The report's "points to discuss"
+  come from fixed rules: present them as they are, without adding your own.
 """
 
 REMINDER = (
@@ -104,10 +115,10 @@ def list_glucose_files() -> dict[str, Any]:
     }
 
 @server.tool(
-    annotations = ToolAnnotations(
+    annotations=ToolAnnotations(
         title="Summarize glucose readings",
-        read_only_hint=True,
-        open_world_hint=False,
+        read_only_hint=True,  
+        open_world_hint=False, 
     )
 )
 def summarize_glucose_file(
@@ -126,13 +137,120 @@ def summarize_glucose_file(
     All values are in mmol/L.
 
     Args:
-        file_path: Path to the CSV file on the user's computer.
+        file_path: A file name from list_glucose_files (looked up in the
+            data folder), or a full path to a CSV file.
         last_days: Only analyze the last N days of the file (counted back
             from the most recent reading). Omit to analyze the whole file.
         very_low: Level 2 hypoglycemia threshold in mmol/L (below = very low).
         low: Hypoglycemia threshold in mmol/L (below = low).
         high: Hyperglycemia threshold in mmol/L (above = high).
         very_high: Level 2 hyperglycemia threshold in mmol/L (above = very high).
+    """
+    loaded = _load(file_path, last_days, (very_low, low, high, very_high))
+    return {
+        "file": loaded.path.name,
+        "summary": loaded.summary.to_dict(),
+        "rejected_rows": loaded.rejected_rows(),
+        "reminder": REMINDER,
+    }
+
+
+@server.tool(
+    annotations=ToolAnnotations(
+        title="Create a report for a medical appointment",
+        read_only_hint=False,  # writes an HTML file
+        destructive_hint=False,  # never deletes anything
+        idempotent_hint=True,  # same input, same report (same file name)
+        open_world_hint=False,
+    )
+)
+def create_report(
+    file_path: str,
+    language: str = "en",
+    last_days: int | None = None,
+    patient_name: str | None = None,
+    very_low: float = DEFAULT_THRESHOLDS.very_low,
+    low: float = DEFAULT_THRESHOLDS.low,
+    high: float = DEFAULT_THRESHOLDS.high,
+    very_high: float = DEFAULT_THRESHOLDS.very_high,
+) -> dict[str, Any]:
+    """Create a one-page printable report to bring to a medical appointment.
+
+    The report is an HTML file saved in the "reports" subfolder of the data
+    folder. It contains the key statistics, the distribution of readings, the
+    breakdowns by time of day and meal context, and "points to discuss"
+    detected by fixed rules (not by AI). It can be opened in any browser and
+    printed or saved as PDF.
+
+    Args:
+        file_path: A file name from list_glucose_files, or a full path.
+        language: Report language: "fr" (French) or "en" (English). Use the
+            person's language when it is one of these.
+        last_days: Only include the last N days (counted back from the most
+            recent reading). Common choices: 14 or 30. Omit for the whole file.
+        patient_name: Optional name printed at the top of the report.
+        very_low: Level 2 hypoglycemia threshold in mmol/L.
+        low: Hypoglycemia threshold in mmol/L.
+        high: Hyperglycemia threshold in mmol/L.
+        very_high: Level 2 hyperglycemia threshold in mmol/L.
+    """
+    if language not in LANGUAGES:
+        raise ToolError(f"language must be one of {', '.join(LANGUAGES)}, got {language!r}")
+
+    loaded = _load(file_path, last_days, (very_low, low, high, very_high))
+    s = loaded.summary
+    findings = detect_findings(s)
+    html = render_report(
+        s,
+        findings,
+        language,
+        source_name=loaded.path.name,
+        patient_name=patient_name,
+    )
+
+    folder = get_data_dir() / REPORTS_DIR_NAME
+    folder.mkdir(parents=True, exist_ok=True)
+    out = folder / f"glucose-report_{s.start:%Y-%m-%d}_{s.end:%Y-%m-%d}_{language}.html"
+    out.write_text(html, encoding="utf-8")
+
+    return {
+        "report_path": str(out),
+        "language": language,
+        "period": {"start": s.start.date().isoformat(), "end": s.end.date().isoformat()},
+        "findings": [f.to_dict() for f in findings],
+        "rejected_rows": loaded.rejected_rows(),
+        "how_to_print": (
+            "Open the file in a web browser, then print it or save it as PDF. "
+            "Turn on 'background graphics' to keep the colors."
+        ),
+        "reminder": REMINDER,
+    }
+
+
+@dataclass(frozen=True)
+class _Loaded:
+    path: Path
+    summary: Summary
+    errors: list[RowError]
+
+    def rejected_rows(self) -> dict[str, Any]:
+        return {
+            "count": len(self.errors),
+            "examples": [
+                {"line": e.line_number, "reason": e.message}
+                for e in self.errors[:MAX_ERRORS_SHOWN]
+            ],
+        }
+
+
+def _load(
+    file_path: str,
+    last_days: int | None,
+    limits: tuple[float, float, float, float],
+) -> _Loaded:
+    """Find, read, filter and summarize a file. Shared by every tool.
+
+    Raises ToolError with a clear message for anything the person can fix.
     """
     path = resolve_file(file_path)
     if path.suffix.lower() != ".csv":
@@ -141,7 +259,7 @@ def summarize_glucose_file(
         raise ToolError(f"File not found: {path}")
 
     try:
-        thresholds = Thresholds(very_low, low, high, very_high)
+        thresholds = Thresholds(*limits)
     except ValueError as e:
         raise ToolError(str(e)) from None
 
@@ -153,7 +271,7 @@ def summarize_glucose_file(
     readings = result.readings
     if not readings:
         raise ToolError(
-            f"No valud readings in {path.name} "
+            f"No valid readings in {path.name} "
             f"({len(result.errors)} row(s) rejected)."
         )
 
@@ -163,19 +281,7 @@ def summarize_glucose_file(
         cutoff = readings[-1].timestamp - timedelta(days=last_days)
         readings = [r for r in readings if r.timestamp > cutoff]
 
-    summary = summarize(readings, thresholds)  
-
-    return {
-        "file": path.name,
-        "summary": summary.to_dict(),
-        "rejected_rows": {
-            "count": len(result.errors),
-            "examples": [
-        {       "line": e.line_number, "reason": e.message} for e in result.errors[:MAX_ERRORS_SHOWN]
-            ]
-        },
-        "reminder": REMINDER,
-    }
+    return _Loaded(path, summarize(readings, thresholds), result.errors)
 
 
 def main() -> None:

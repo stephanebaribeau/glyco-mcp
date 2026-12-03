@@ -17,7 +17,8 @@ Glucose meters produce hundreds of readings a month, but raw numbers say very li
 - *"Are my readings after dinner higher than after lunch?"*
 - *"What time of day do I have the most lows?"*
 - *"How did my last week go?"*
-
+- *"Prepare a report for my doctor with the last 30 days."*
+- 
 Claude finds your latest file, glyco-mcp computes the statistics, and Claude explains them in your own language.
 
 ## Project principles
@@ -39,6 +40,8 @@ Claude finds your latest file, glyco-mcp computes the statistics, and Claude exp
 | Data folder: ask about "my readings" without typing file paths | ✅ |
 | MCP server for Claude Desktop and Claude Code | ✅ |
 | One-click install bundle (`.mcpb`) | ✅ |
+| One-page printable report for medical appointments (French and English) | ✅ |
+| "Points to discuss" detected by fixed rules based on international targets | ✅ |
 | Native OneTouch Reveal export support | 🙋 [help wanted](https://github.com/stephanebaribeau/glyco-mcp/issues) |
 | Continuous glucose monitors (Dexcom, FreeStyle Libre) | 📋 |
 | Nightscout integration | 📋 |
@@ -144,6 +147,7 @@ glyco-mcp gives Claude two read-only tools:
 |---|---|
 | `list_glucose_files` | Lists the CSV files in your data folder, newest first. |
 | `summarize_glucose_file` | Computes statistics for one file: period, mean, SD, coefficient of variation, time in each zone, and breakdowns by meal context and time of day. Optional: analyze only the last N days, use custom thresholds. |
+| `create_report` | Creates a one-page printable HTML report (French or English) in the `reports` subfolder of your data folder. Its "points to discuss" come from fixed rules, not from the AI. Open it in a browser to print it or save it as PDF. |
 
 Default thresholds (mmol/L): very low < 3.0, low < 4.0, high > 10.0, very high > 13.9. Targets are personal: ask Claude to use the ones agreed with your healthcare team.
 

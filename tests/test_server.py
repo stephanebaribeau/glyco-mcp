@@ -3,9 +3,16 @@
 import asyncio
 import json
 import os
+from pathlib import Path
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
-from glyco_mcp.server import server, summarize_glucose_file, get_data_dir, list_glucose_files
+from glyco_mcp.server import (
+    create_report,
+    get_data_dir,
+    list_glucose_files,
+    server,
+    summarize_glucose_file,
+)
 
 CSV = (
     "timestamp,value,unit,context\n"
@@ -120,12 +127,65 @@ def test_summarize_by_name_only(data_dir):
     assert result["summary"]["count"] == 4
 
 
+# The Report
+def test_report_saved_in_reports_folder(data_dir, csv_file):
+    result = create_report(str(csv_file), language="fr")
+    path = Path(result["report_path"])
+    assert path.parent == data_dir / "reports"
+    assert path.name == "glucose-report_2026-11-01_2026-11-05_fr.html"
+    html = path.read_text(encoding="utf-8")
+    assert '<html lang="fr">' in html
+    assert "Résumé des glycémies" in html
+
+
+def test_report_by_name_from_data_folder(data_dir):
+    (data_dir / "november.csv").write_text(CSV, encoding="utf-8")
+    result = create_report("november.csv", language="en")
+    assert Path(result["report_path"]).is_file()
+    assert result["period"] == {"start": "2026-11-01", "end": "2026-11-05"}
+
+
+def test_report_returns_findings_and_rejected_rows(csv_file):
+    result = create_report(str(csv_file))
+    assert isinstance(result["findings"], list)
+    assert result["rejected_rows"]["count"] == 1
+    assert "Not medical advice" in result["reminder"]
+
+
+def test_report_last_days_changes_period(csv_file):
+    result = create_report(str(csv_file), last_days=2)
+    assert result["period"]["start"] == "2026-11-05"
+
+
+def test_report_patient_name_is_escaped(csv_file):
+    result = create_report(str(csv_file), patient_name="<b>Marie</b>")
+    html = Path(result["report_path"]).read_text(encoding="utf-8")
+    assert "&lt;b&gt;Marie&lt;/b&gt;" in html
+
+
+def test_report_same_input_same_file(csv_file):
+    first = create_report(str(csv_file), language="en")["report_path"]
+    second = create_report(str(csv_file), language="en")["report_path"]
+    assert first == second
+
+
+def test_report_bad_language(csv_file):
+    with pytest.raises(ToolError, match="language"):
+        create_report(str(csv_file), language="es")
+
+
+def test_report_missing_file():
+    with pytest.raises(ToolError, match="not found"):
+        create_report("missing.csv")
+
 
 # The server, as an IA client sees it
 def test_tool_are_listed():
     tools = asyncio.run(server.list_tools())
     names = [t.name for t in tools]
+    assert "list_glucose_files" in names
     assert "summarize_glucose_file" in names
+    assert "create_report" in names
 
 
 def test_server_has_safety_instructions():
