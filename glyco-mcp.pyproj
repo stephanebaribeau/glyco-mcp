@@ -23,14 +23,18 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="scripts\generate_sample.py" />
+    <Compile Include="src\glyco_mcp\analysis\findings.py" />
     <Compile Include="src\glyco_mcp\analysis\stats.py" />
     <Compile Include="src\glyco_mcp\models.py" />
     <Compile Include="src\glyco_mcp\readers\csv_reader.py" />
     <Compile Include="src\glyco_mcp\readers\__init__.py" />
+    <Compile Include="src\glyco_mcp\report.py" />
     <Compile Include="src\glyco_mcp\server.py" />
     <Compile Include="scripts\summarize.py" />
     <Compile Include="tests\test_csv_reader.py" />
+    <Compile Include="tests\test_findings.py" />
     <Compile Include="tests\test_models.py" />
+    <Compile Include="tests\test_report.py" />
     <Compile Include="tests\test_server.py" />
     <Compile Include="tests\test_stats.py" />
   </ItemGroup>
