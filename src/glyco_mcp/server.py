@@ -13,6 +13,7 @@ from glyco_mcp.analysis.stats import (DEFAULT_THRESHOLDS, Summary, Thresholds, s
 from glyco_mcp.analysis.stats import DEFAULT_THRESHOLDS, Thresholds, summarize
 from glyco_mcp.readers.csv_reader import CsvFormatError, RowError, read_csv
 from glyco_mcp.report import LANGUAGES, render_report
+from glyco_mcp.models import GlucoseReading
 
 # How many rejected rows to show in detail (the total is always reported).
 MAX_ERRORS_SHOWN = 10
@@ -206,6 +207,7 @@ def create_report(
         language,
         source_name=loaded.path.name,
         patient_name=patient_name,
+        readings=loaded.readings,
     )
 
     folder = get_data_dir() / REPORTS_DIR_NAME
@@ -232,6 +234,7 @@ class _Loaded:
     path: Path
     summary: Summary
     errors: list[RowError]
+    readings: list[GlucoseReading]
 
     def rejected_rows(self) -> dict[str, Any]:
         return {
@@ -281,7 +284,7 @@ def _load(
         cutoff = readings[-1].timestamp - timedelta(days=last_days)
         readings = [r for r in readings if r.timestamp > cutoff]
 
-    return _Loaded(path, summarize(readings, thresholds), result.errors)
+    return _Loaded(path, summarize(readings, thresholds), result.errors, readings)
 
 
 def main() -> None:

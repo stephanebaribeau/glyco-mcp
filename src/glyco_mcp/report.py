@@ -4,10 +4,12 @@ from __future__ import annotations
 import html
 from datetime import date
 from importlib.metadata import PackageNotFoundError, version
-from typing import Any
+from typing import Any, Sequence
 from glyco_mcp.analysis.findings import Finding, FindingCode, Severity
 from glyco_mcp.analysis.stats import GroupStats, Summary, TimeOfDay, Zone
-from glyco_mcp.models import MealContext
+from glyco_mcp.charts import TITLES as CHART_TITLES
+from glyco_mcp.charts import chart_by_hour, chart_over_time
+from glyco_mcp.models import GlucoseReading, MealContext
 
 LANGUAGES = ("fr", "en")
 
@@ -40,7 +42,6 @@ LABELS: dict[str, dict[str, str]] = {
         "notes": "À noter",
         "by_time": "Par moment de la journée",
         "by_context": "Par contexte de repas",
-        "cross": "Moyenne par contexte et moment (nombre de lectures)",
         "n": "Lectures",
         "lows": "Basses",
         "highs": "Hautes",
@@ -82,7 +83,6 @@ LABELS: dict[str, dict[str, str]] = {
         "notes": "Notes",
         "by_time": "By time of day",
         "by_context": "By meal context",
-        "cross": "Mean by context and time of day (number of readings)",
         "n": "Readings",
         "lows": "Low",
         "highs": "High",
@@ -329,20 +329,6 @@ def _group_rows(
     return f"<table class='groups'>{header}{''.join(rows)}</table>"
 
 
-def _cross_tab(summary: Summary, lang: str) -> str:
-    contexts = [c for c in MealContext if any(k[0] == c.value for k in summary.by_context_and_time)]
-    times = [t for t in TimeOfDay if any(k[1] is t for k in summary.by_context_and_time)]
-    head = "".join(f"<th>{TIME_LABELS[lang][t]}</th>" for t in times)
-    rows = []
-    for c in contexts:
-        cells = []
-        for t in times:
-            g = summary.by_context_and_time.get((c.value, t))
-            cells.append(f"<td>{fmt(g.mean, lang)} ({g.count})</td>" if g else "<td>–</td>")
-        rows.append(f"<tr><th>{CONTEXT_LABELS[lang][c]}</th>{''.join(cells)}</tr>")
-    return f"<table class='cross'><tr><th></th>{head}</tr>{''.join(rows)}</table>"
-
-
 def _zone_bar(summary: Summary, lang: str) -> str:
     pct = summary.zone_percentages()
     segments = "".join(
@@ -374,6 +360,7 @@ def render_report(
     source_name: str | None = None,
     patient_name: str | None = None,
     generated_on: date | None = None,
+    readings: Sequence[GlucoseReading] | None = None,
 ) -> str:
     """Build the complete HTML document for the report."""
     if lang not in LANGUAGES:
@@ -437,6 +424,17 @@ def render_report(
         lang,
         L,
     )
+    charts = ""
+    if readings:
+        charts = (
+            "<div class='columns charts'>"
+            f"<figure>{chart_over_time(readings, lang, t)}"
+            f"<figcaption>{CHART_TITLES[lang]['time']}</figcaption></figure>"
+            f"<figure>{chart_by_hour(readings, lang, t)}"
+            f"<figcaption>{CHART_TITLES[lang]['hour']}</figcaption></figure>"
+            "</div>"
+        )
+
     method = L["method"].format(
         very_low=fmt(t.very_low, lang),
         low=fmt(t.low, lang),
@@ -486,6 +484,10 @@ def render_report(
   .flag-low {{ color: #b42318; font-weight: 600; }}
   .flag-high {{ color: #a15c07; font-weight: 600; }}
   @media print {{ body {{ padding: 0; }} }}
+  .charts {{ margin-top: 3mm; }}
+  figure {{ margin: 0; }}
+  .chart {{ width: 100%; height: auto; display: block; }}
+  figcaption {{ font-size: 8.5pt; color: #6e6e73; text-align: center; margin-top: 0.5mm; }}
   footer p {{ margin: 1mm 0; }}
   footer {{ margin-top: 3mm; font-size: 8pt; color: #6e6e73; }}
 </style>
@@ -502,6 +504,7 @@ def render_report(
 
 <h2>{L['zones']}</h2>
 {_zone_bar(s, lang)}
+{charts}
 
 <h2>{L['points']}</h2>
 <div class="points">{points}</div>
@@ -512,8 +515,6 @@ def render_report(
   <div><h2>{L['by_context']}</h2>{by_context}</div>
 </div>
 
-<h2>{L['cross']}</h2>
-{_cross_tab(s, lang)}
 
 <footer>
   <p>{method}</p>

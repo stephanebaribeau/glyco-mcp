@@ -40,7 +40,7 @@ Claude finds your latest file, glyco-mcp computes the statistics, and Claude exp
 | Data folder: ask about "my readings" without typing file paths | ✅ |
 | MCP server for Claude Desktop and Claude Code | ✅ |
 | One-click install bundle (`.mcpb`) | ✅ |
-| One-page printable report for medical appointments (French and English) | ✅ |
+| One-page printable report for medical appointments (French and English), with charts | ✅ |
 | "Points to discuss" detected by fixed rules based on international targets | ✅ |
 | Native OneTouch Reveal export support | 🙋 [help wanted](https://github.com/stephanebaribeau/glyco-mcp/issues) |
 | Continuous glucose monitors (Dexcom, FreeStyle Libre) | 📋 |
