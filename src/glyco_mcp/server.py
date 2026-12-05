@@ -11,9 +11,10 @@ from mcp.types import ToolAnnotations
 from glyco_mcp.analysis.findings import detect_findings
 from glyco_mcp.analysis.stats import (DEFAULT_THRESHOLDS, Summary, Thresholds, summarize,)
 from glyco_mcp.analysis.stats import DEFAULT_THRESHOLDS, Thresholds, summarize
-from glyco_mcp.readers.csv_reader import CsvFormatError, RowError, read_csv
+from glyco_mcp.readers.csv_reader import CsvFormatError, RowError, read_csv, LOCAL
 from glyco_mcp.report import LANGUAGES, render_report
 from glyco_mcp.models import GlucoseReading
+from glyco_mcp.readers.dates import DateOrder
 
 # How many rejected rows to show in detail (the total is always reported).
 MAX_ERRORS_SHOWN = 10
@@ -65,6 +66,10 @@ Rules when using these tools:
   value (insulin, carbs, activity) are normal in many exports: mention them
   briefly, not as a problem.
 - Values are in mmol/L unless the person asks for mg/dL (multiply by 18).
+- If a tool says the dates are ambiguous (day/month or month/day), ask the
+  person how their meter writes dates, using an example date from the
+  error, then call the tool again with date_order. Never choose for them.
+- Times without a time zone are read as the local time of this computer.
 - Always reply in the person's language. Tool results are in English;
   translate them, including error messages and zone names.
 - When the person wants something to bring to a medical appointment, use
@@ -131,6 +136,7 @@ def summarize_glucose_file(
     low: float = DEFAULT_THRESHOLDS.low,
     high: float = DEFAULT_THRESHOLDS.high,
     very_high: float = DEFAULT_THRESHOLDS.very_high,
+    date_order: str | None = None,
 ) -> dict[str, Any]:
     """Read a glucose meter CSV file and return descriptive statistics.
 
@@ -149,11 +155,12 @@ def summarize_glucose_file(
         high: Hyperglycemia threshold in mmol/L (above = high).
         very_high: Level 2 hyperglycemia threshold in mmol/L (above = very high).
     """
-    loaded = _load(file_path, last_days, (very_low, low, high, very_high))
+    loaded = _load(file_path, last_days, (very_low, low, high, very_high), date_order)
     return {
         "file": loaded.path.name,
         "summary": loaded.summary.to_dict(),
         "rejected_rows": loaded.rejected_rows(),
+        "reading_notes": loaded.reading_notes(),      
         "reminder": REMINDER,
     }
 
@@ -176,6 +183,7 @@ def create_report(
     low: float = DEFAULT_THRESHOLDS.low,
     high: float = DEFAULT_THRESHOLDS.high,
     very_high: float = DEFAULT_THRESHOLDS.very_high,
+    date_order: str | None = None,
 ) -> dict[str, Any]:
     """Create a one-page printable report to bring to a medical appointment.
 
@@ -200,7 +208,7 @@ def create_report(
     if language not in LANGUAGES:
         raise ToolError(f"language must be one of {', '.join(LANGUAGES)}, got {language!r}")
 
-    loaded = _load(file_path, last_days, (very_low, low, high, very_high))
+    loaded = _load(file_path, last_days, (very_low, low, high, very_high), date_order)
     s = loaded.summary
     findings = detect_findings(s)
     html = render_report(
@@ -238,6 +246,8 @@ class _Loaded:
     errors: list[RowError]
     readings: list[GlucoseReading]
     skipped_without_value: int = 0
+    date_order: DateOrder | None = None
+    local_time_assumed: int = 0
 
     def rejected_rows(self) -> dict[str, Any]:
         return {
@@ -249,11 +259,18 @@ class _Loaded:
             ],
         }
 
+    def reading_notes(self) -> dict[str, Any]:
+        """How the file was read, so the AI can mention it if relevant."""
+        return {
+            "date_order": self.date_order.value if self.date_order else None,
+            "times_read_as_local_time": self.local_time_assumed,
+        }
 
 def _load(
     file_path: str,
     last_days: int | None,
     limits: tuple[float, float, float, float],
+    date_order: str | None = None,
 ) -> _Loaded:
     """Find, read, filter and summarize a file. Shared by every tool.
 
@@ -270,8 +287,18 @@ def _load(
     except ValueError as e:
         raise ToolError(str(e)) from None
 
+    order = None
+    if date_order is not None:
+        try:
+            order = DateOrder(date_order)
+        except ValueError:
+            raise ToolError(
+                "date_order must be 'day_first' or 'month_first', "
+                f"got {date_order!r}"
+            ) from None
+
     try:
-        result = read_csv(path)
+        result = read_csv(path, default_tz=LOCAL, date_order=order)
     except CsvFormatError as e:
         raise ToolError(str(e)) from None
 
@@ -288,7 +315,7 @@ def _load(
         cutoff = readings[-1].timestamp - timedelta(days=last_days)
         readings = [r for r in readings if r.timestamp > cutoff]
 
-    return _Loaded(path, summarize(readings, thresholds), result.errors, readings, result.skipped_without_value,)
+    return _Loaded(path, summarize(readings, thresholds), result.errors, readings, result.skipped_without_value,result.date_order,result.local_time_assumed,)
 
 
 def main() -> None:

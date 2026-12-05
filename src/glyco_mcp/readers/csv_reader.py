@@ -22,6 +22,13 @@ import csv
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from pathlib import Path
+from glyco_mcp.readers.dates import (
+    AmbiguousDateOrderError,
+    DateOrder,
+    detect_date_order,
+    needs_date_order,
+    parse_datetime,
+)
 from glyco_mcp.models import (
     GlucoseReading,
     InvalidReadingError,
@@ -29,13 +36,17 @@ from glyco_mcp.models import (
     mgdl_to_mmol,
 )
 from glyco_mcp.readers.columns import ColumnError, detect_columns
+from typing import Literal
 
 
-#Accepte quelques variantes couurantes pour les unités.
+# Accepte quelques variantes couurantes pour les unités.
 _UNITS_MMOL = {"", "mmol/l", "mmol", "mmoll"}
 _UNITS_MGDL = {"mg/dl", "mgdl", "mg"}
 
-#Accepte aussi des alias en français pour le context.
+LOCAL = "local"
+TimeZoneChoice = tzinfo | Literal["local"] | None
+
+# Accepte aussi des alias en français pour le context.
 _CONTEXT_ALIASES = {
     "": MealContext.UNKNOWN,
     "unknown": MealContext.UNKNOWN,
@@ -73,6 +84,10 @@ class ReadResult:
     errors: list[RowError] = field(default_factory=list)
     skipped_without_value: int = 0
 
+    # Comment les dates ont été lues, pour le dire à la personne.
+    date_order: DateOrder | None = None
+    local_time_assumed: int = 0  # lectures sans fuseau, lues en heure locale
+
     @property
     def ok(self) -> bool:
         return not self.errors
@@ -83,18 +98,21 @@ class CsvFormatError(ValueError):
 
 # Fonctions de parsing
 
-def parse_timestamp(raw: str, default_tz: tzinfo | None) -> datetime:
+def parse_timestamp(raw: str, default_tz: TimeZoneChoice, order: DateOrder | None = None) -> datetime:
     raw = raw.strip()
     if not raw:
         raise InvalidReadingError("timestamp vide")
     try:
-        ts = datetime.fromisoformat(raw)
-    except ValueError:
-        raise InvalidReadingError(f"timestamp illisible : {raw!r}") from None
+        ts = parse_datetime(raw, order)
+    except ValueError as e:
+        raise InvalidReadingError(f"timestamp illisible : {raw!r} ({e})") from None
     if ts.tzinfo is None:
         if default_tz is None:
             raise InvalidReadingError(f"timestamp sans fuseau horaire : {raw!r}"  "(passe default_tz au lecteur pour en imposer un)")
-        ts = ts.replace(tzinfo=default_tz)
+        if default_tz == LOCAL:
+            ts = ts.astimezone()
+        else:
+            ts = ts.replace(tzinfo=default_tz)
     return ts
 
 
@@ -106,9 +124,9 @@ def parse_context(raw: str) -> MealContext:
         raise InvalidReadingError(f"contexte inconnu : {raw!r}") from None
 
 
-def parse_reading(row: dict[str, str], default_tz: tzinfo | None) -> GlucoseReading:
+def parse_reading(row: dict[str, str], default_tz: TimeZoneChoice, order: DateOrder | None = None,) -> GlucoseReading:
     """ Transforme une ligne du CSV en GlucoseReading. """
-    timestamp = parse_timestamp(row.get("timestamp") or "", default_tz)
+    timestamp = parse_timestamp(row.get("timestamp") or "", default_tz, order)
     context= parse_context(row.get("context") or "")
     note = (row.get("note") or "").strip() or None
     unit = (row.get("unit") or "").strip().lower()
@@ -138,11 +156,17 @@ def parse_reading(row: dict[str, str], default_tz: tzinfo | None) -> GlucoseRead
 
 # Point d'entrée
 
+def _has_time_zone(raw: str, order: DateOrder | None) -> bool:
+    try:
+        return parse_datetime(raw, order).tzinfo is not None
+    except ValueError:
+        return False
+
 def _detect_delimiter(header_line: str) -> str:
     return ";" if header_line.count(";") > header_line.count(",") else ","
 
 
-def read_csv(path: str | Path, default_tz: tzinfo | None = None) -> ReadResult:
+def read_csv(path: str | Path, default_tz: TimeZoneChoice = None, date_order: DateOrder | None = None,) -> ReadResult:
     """ Lit un fichier CSV de glucomètre.
 
     Retourne toutes les lectures valides, triées par date, ainsi que la liste
@@ -165,7 +189,10 @@ def read_csv(path: str | Path, default_tz: tzinfo | None = None) -> ReadResult:
         except ColumnError as e:
             raise CsvFormatError(f"{path.name} : {e}") from None
 
-        result = ReadResult()
+        # 1re passe : toutes les lignes en format standard.
+        rows: list[tuple[int, dict[str, str]]] = []
+        skipped = 0
+
         for row in reader:
             line = reader.line_num
             if not any((v or "").strip() for v in row.values()):
@@ -179,12 +206,32 @@ def read_csv(path: str | Path, default_tz: tzinfo | None = None) -> ReadResult:
                 "note": columns.get(row, "note"),
             }
             if not standard["value"]:
-                result.skipped_without_value += 1  # insuline, glucides, etc.
+                skipped += 1
                 continue
-            try:
-                result.readings.append(parse_reading(standard, default_tz))
-            except InvalidReadingError as e:
-                result.errors.append(RowError(line, str(e)))
+            rows.append((reader.line_num, standard))
+    
+    raw_dates = [standard["timestamp"] for _, standard in rows]
+    if date_order is None:
+        try:
+            date_order = detect_date_order(raw_dates)
+        except AmbiguousDateOrderError as e:
+            raise CsvFormatError(f"{path.name} : {e}") from None
+        if date_order is None and needs_date_order(raw_dates):
+            example = next(d for d in raw_dates if needs_date_order([d]))
+            raise CsvFormatError(
+                f"{path.name} : ambiguous dates such as {example!r}: day/month or "
+                "month/day? Specify the date order (day_first or month_first)."
+            )
+    result = ReadResult(skipped_without_value=skipped, date_order=date_order)
+    for line, standard in rows:
+        try:
+            reading = parse_reading(standard, default_tz, date_order)
+        except InvalidReadingError as e:
+            result.errors.append(RowError(line, str(e)))
+            continue
+        result.readings.append(reading)
+        if default_tz == LOCAL and not _has_time_zone(standard["timestamp"], date_order):
+            result.local_time_assumed += 1
 
     result.readings.sort(key=lambda r: r.timestamp)
     return result

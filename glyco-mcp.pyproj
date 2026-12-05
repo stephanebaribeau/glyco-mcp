@@ -29,6 +29,7 @@
     <Compile Include="src\glyco_mcp\models.py" />
     <Compile Include="src\glyco_mcp\readers\columns.py" />
     <Compile Include="src\glyco_mcp\readers\csv_reader.py" />
+    <Compile Include="src\glyco_mcp\readers\dates.py" />
     <Compile Include="src\glyco_mcp\readers\__init__.py" />
     <Compile Include="src\glyco_mcp\report.py" />
     <Compile Include="src\glyco_mcp\server.py" />
@@ -36,6 +37,7 @@
     <Compile Include="tests\test_charts.py" />
     <Compile Include="tests\test_columns.py" />
     <Compile Include="tests\test_csv_reader.py" />
+    <Compile Include="tests\test_dates.py" />
     <Compile Include="tests\test_findings.py" />
     <Compile Include="tests\test_models.py" />
     <Compile Include="tests\test_report.py" />

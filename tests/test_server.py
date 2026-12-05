@@ -65,6 +65,41 @@ def test_rows_without_glucose_reported(data_dir):
     assert result["rejected_rows"]["skipped_without_glucose_value"] == 1
     assert result["rejected_rows"]["count"] == 0
 
+
+
+AMBIGUOUS = "Date;Heure;Glycémie\n01/11/2026;07:15;6,2\n03/11/2026;07:15;6,8\n"
+
+
+def test_ambiguous_dates_ask_for_date_order(data_dir):
+    (data_dir / "export.csv").write_text(AMBIGUOUS, encoding="utf-8")
+    with pytest.raises(ToolError, match="ambiguous"):
+        summarize_glucose_file("export.csv")
+
+
+def test_date_order_resolves_ambiguity(data_dir):
+    (data_dir / "export.csv").write_text(AMBIGUOUS, encoding="utf-8")
+    result = summarize_glucose_file("export.csv", date_order="day_first")
+    assert result["summary"]["period"]["start"].startswith("2026-11-01")
+    assert result["reading_notes"]["date_order"] == "day_first"
+    assert result["reading_notes"]["times_read_as_local_time"] == 2
+
+
+def test_bad_date_order(data_dir):
+    (data_dir / "export.csv").write_text(AMBIGUOUS, encoding="utf-8")
+    with pytest.raises(ToolError, match="date_order"):
+        summarize_glucose_file("export.csv", date_order="sideways")
+
+
+def test_report_accepts_date_order(data_dir):
+    (data_dir / "export.csv").write_text(AMBIGUOUS, encoding="utf-8")
+    result = create_report("export.csv", date_order="day_first")
+    assert result["period"]["start"] == "2026-11-01"
+
+
+def test_server_rule_never_choose_date_order():
+    assert "Never choose for them" in server.instructions
+
+
 def test_last_days_filter(csv_file):
     """ Last reading is Nov 5 at 16:00 """
     result = summarize_glucose_file(str(csv_file), last_days=2)
