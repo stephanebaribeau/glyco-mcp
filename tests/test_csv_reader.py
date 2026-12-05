@@ -82,11 +82,19 @@ def test_timestamp_sans_fuseau_rejete_par_defaut(tmp_path):
     assert "fuseau" in result.errors[0].message
 
 
-def test_colonne_obligatoire_manquante(tmp_path):
-    path=write(tmp_path,"date,glycemie\n2026-11-01,6.2\n")
-    with pytest.raises(CsvFormatError, match="Colonnes manquantes"):
+#def test_colonne_obligatoire_manquante(tmp_path):
+#    path=write(tmp_path,"date,glycemie\n2026-11-01,6.2\n")
+#    with pytest.raises(CsvFormatError, match="Colonnes manquantes"):
+#        read_csv(path)
+def test_colonne_glycemie_introuvable(tmp_path):
+    path = write(tmp_path, "date,poids\n2026-11-01,72\n")
+    with pytest.raises(CsvFormatError, match="No glucose column"):
         read_csv(path)
 
+def test_colonne_date_introuvable(tmp_path):
+    path = write(tmp_path, "glycemie,note\n6.2,ok\n")
+    with pytest.raises(CsvFormatError, match="No date column"):
+        read_csv(path)
 
 def test_fichier_vide(tmp_path):
     path = write(tmp_path, "")

@@ -61,7 +61,9 @@ Rules when using these tools:
   When a pattern deserves attention, suggest discussing it with the person's
   healthcare team.
 - If readings were rejected or out of meter range (LO/HI), mention it: the
-  analysis may be incomplete.
+  analysis may be incomplete. Rows skipped because they hold no glucose
+  value (insulin, carbs, activity) are normal in many exports: mention them
+  briefly, not as a problem.
 - Values are in mmol/L unless the person asks for mg/dL (multiply by 18).
 - Always reply in the person's language. Tool results are in English;
   translate them, including error messages and zone names.
@@ -235,10 +237,12 @@ class _Loaded:
     summary: Summary
     errors: list[RowError]
     readings: list[GlucoseReading]
+    skipped_without_value: int = 0
 
     def rejected_rows(self) -> dict[str, Any]:
         return {
             "count": len(self.errors),
+            "skipped_without_glucose_value": self.skipped_without_value,
             "examples": [
                 {"line": e.line_number, "reason": e.message}
                 for e in self.errors[:MAX_ERRORS_SHOWN]
@@ -284,7 +288,7 @@ def _load(
         cutoff = readings[-1].timestamp - timedelta(days=last_days)
         readings = [r for r in readings if r.timestamp > cutoff]
 
-    return _Loaded(path, summarize(readings, thresholds), result.errors, readings)
+    return _Loaded(path, summarize(readings, thresholds), result.errors, readings, result.skipped_without_value,)
 
 
 def main() -> None:

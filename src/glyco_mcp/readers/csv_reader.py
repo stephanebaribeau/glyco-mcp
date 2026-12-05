@@ -28,8 +28,8 @@ from glyco_mcp.models import (
     MealContext,
     mgdl_to_mmol,
 )
+from glyco_mcp.readers.columns import ColumnError, detect_columns
 
-REQUIRED_COLUMNS = {"timestamp", "value"}
 
 #Accepte quelques variantes couurantes pour les unités.
 _UNITS_MMOL = {"", "mmol/l", "mmol", "mmoll"}
@@ -49,6 +49,14 @@ _CONTEXT_ALIASES = {
     "après_repas": MealContext.AFTER_MEAL,
     "bedtime": MealContext.BEDTIME,
     "coucher": MealContext.BEDTIME,
+    "au_coucher": MealContext.BEDTIME,
+    "pre_meal": MealContext.BEFORE_MEAL,
+    "premeal": MealContext.BEFORE_MEAL,
+    "avant_le_repas": MealContext.BEFORE_MEAL,
+    "post_meal": MealContext.AFTER_MEAL,
+    "postmeal": MealContext.AFTER_MEAL,
+    "apres_le_repas": MealContext.AFTER_MEAL,
+    "après_le_repas": MealContext.AFTER_MEAL,
 }
 
 @dataclass(frozen=True)
@@ -63,6 +71,7 @@ class ReadResult:
     """ Résultat de lecture: les lectures valides et les erreurs. """
     readings: list[GlucoseReading] = field(default_factory=list)
     errors: list[RowError] = field(default_factory=list)
+    skipped_without_value: int = 0
 
     @property
     def ok(self) -> bool:
@@ -148,22 +157,32 @@ def read_csv(path: str | Path, default_tz: tzinfo | None = None) -> ReadResult:
         f.seek(0)
 
         reader = csv.DictReader(f, delimiter=_detect_delimiter(header_line))
-        # Normalise les noms de colonnes : « Timestamp » == « timestamp ».
-        reader.fieldnames = [name.strip().lower() for name in reader.fieldnames or []]
+        reader.fieldnames = [name.strip() for name in reader.fieldnames or []]
 
-        missing = REQUIRED_COLUMNS - set(reader.fieldnames)
-        if missing:
-            raise CsvFormatError(
-                f"Colonnes manquantes dans {path.name} : {', '.join(sorted(missing))}"
-            )
+        # Reconnaît les colonnes, peu importe leur nom (voir columns.py).
+        try:
+            columns = detect_columns(reader.fieldnames)
+        except ColumnError as e:
+            raise CsvFormatError(f"{path.name} : {e}") from None
 
         result = ReadResult()
         for row in reader:
             line = reader.line_num
             if not any((v or "").strip() for v in row.values()):
                 continue  # ignore les lignes vides
+            # Une ligne standard, avec les noms que parse_reading connaît.
+            standard = {
+                "timestamp": columns.raw_timestamp(row),
+                "value": columns.get(row, "value"),
+                "unit": columns.get(row, "unit") or (columns.header_unit or ""),
+                "context": columns.get(row, "context"),
+                "note": columns.get(row, "note"),
+            }
+            if not standard["value"]:
+                result.skipped_without_value += 1  # insuline, glucides, etc.
+                continue
             try:
-                result.readings.append(parse_reading(row, default_tz))
+                result.readings.append(parse_reading(standard, default_tz))
             except InvalidReadingError as e:
                 result.errors.append(RowError(line, str(e)))
 

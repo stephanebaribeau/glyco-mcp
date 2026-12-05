@@ -54,6 +54,17 @@ def test_rejected_rows_reported(csv_file):
     assert result["rejected_rows"]["examples"][0]["line"] == 6
 
 
+def test_rows_without_glucose_reported(data_dir):
+    (data_dir / "mixed.csv").write_text(
+        "Timestamp,Glucose,Insulin\n"
+        "2026-11-01T07:15:00-05:00,6.2,\n"
+        "2026-11-01T07:20:00-05:00,,4\n",
+        encoding="utf-8",
+    )
+    result = summarize_glucose_file("mixed.csv")
+    assert result["rejected_rows"]["skipped_without_glucose_value"] == 1
+    assert result["rejected_rows"]["count"] == 0
+
 def test_last_days_filter(csv_file):
     """ Last reading is Nov 5 at 16:00 """
     result = summarize_glucose_file(str(csv_file), last_days=2)
