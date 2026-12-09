@@ -99,6 +99,33 @@ def test_report_accepts_date_order(data_dir):
 def test_server_rule_never_choose_date_order():
     assert "Never choose for them" in server.instructions
 
+AMBIGUOUS_UNIT = "Timestamp,Glucose\n2026-11-01 07:15,22\n2026-11-01 20:00,30\n"
+
+
+def test_unknown_unit_asks_for_unit(data_dir):
+    (data_dir / "export.csv").write_text(AMBIGUOUS_UNIT, encoding="utf-8")
+    with pytest.raises(ToolError, match="unknown unit"):
+        summarize_glucose_file("export.csv")
+
+
+def test_given_unit_resolves_ambiguity(data_dir):
+    (data_dir / "export.csv").write_text(AMBIGUOUS_UNIT, encoding="utf-8")
+    result = summarize_glucose_file("export.csv", unit="mg/dL")
+    assert result["summary"]["max"] == pytest.approx(30 / 18, abs=0.05)
+    assert result["reading_notes"]["unit"] == "mg/dL"
+    assert result["reading_notes"]["unit_source"] == "given"
+
+
+def test_inferred_unit_is_reported(data_dir):
+    (data_dir / "export.csv").write_text(
+        "Timestamp,Glucose\n2026-11-01 07:15,104\n", encoding="utf-8"
+    )
+    notes = summarize_glucose_file("export.csv")["reading_notes"]
+    assert (notes["unit"], notes["unit_source"]) == ("mg/dL", "inferred")
+
+
+def test_server_rule_never_choose_unit():
+    assert "a wrong unit multiplies every value by 18" in server.instructions
 
 def test_last_days_filter(csv_file):
     """ Last reading is Nov 5 at 16:00 """

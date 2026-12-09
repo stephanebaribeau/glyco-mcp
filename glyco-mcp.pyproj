@@ -30,6 +30,7 @@
     <Compile Include="src\glyco_mcp\readers\columns.py" />
     <Compile Include="src\glyco_mcp\readers\csv_reader.py" />
     <Compile Include="src\glyco_mcp\readers\dates.py" />
+    <Compile Include="src\glyco_mcp\readers\units.py" />
     <Compile Include="src\glyco_mcp\readers\__init__.py" />
     <Compile Include="src\glyco_mcp\report.py" />
     <Compile Include="src\glyco_mcp\server.py" />
@@ -43,6 +44,7 @@
     <Compile Include="tests\test_report.py" />
     <Compile Include="tests\test_server.py" />
     <Compile Include="tests\test_stats.py" />
+    <Compile Include="tests\test_units.py" />
   </ItemGroup>
   <ItemGroup>
     <Content Include=".github\workflows\tests.yml" />

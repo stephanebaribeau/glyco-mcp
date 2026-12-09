@@ -35,9 +35,10 @@ from glyco_mcp.models import (
     MealContext,
     mgdl_to_mmol,
 )
-from glyco_mcp.readers.columns import ColumnError, detect_columns
-from typing import Literal
+from glyco_mcp.readers.columns import ColumnError, ColumnMap, detect_columns
 
+from typing import Literal
+from glyco_mcp.readers.units import AmbiguousUnitError, infer_unit, normalize_unit
 
 # Accepte quelques variantes couurantes pour les unités.
 _UNITS_MMOL = {"", "mmol/l", "mmol", "mmoll"}
@@ -87,6 +88,8 @@ class ReadResult:
     # Comment les dates ont été lues, pour le dire à la personne.
     date_order: DateOrder | None = None
     local_time_assumed: int = 0  # lectures sans fuseau, lues en heure locale
+    unit: str | None = None
+    unit_source: str | None = None
 
     @property
     def ok(self) -> bool:
@@ -155,6 +158,32 @@ def parse_reading(row: dict[str, str], default_tz: TimeZoneChoice, order: DateOr
 
 
 # Point d'entrée
+def _decide_unit(rows: list[tuple[int, dict[str, str]]], columns: ColumnMap, given: str | None, file_name: str, ) -> tuple[str | None, str | None]:
+    """ Fill in the unit of rows that have none. Returns (unit, source). """
+    blanks = [standard for _, standard in rows if not standard["unit"]]
+    if not blanks:
+        if columns.unit:
+            return None, "column"
+        return columns.header_unit, "header"
+
+    if given is not None:
+        try:
+            chosen, source = normalize_unit(given), "given"
+        except ValueError as e:
+            raise CsvFormatError(f"{file_name} : {e}") from None
+    else:
+        try:
+            chosen, source = infer_unit(s["value"] for s in blanks), "inferred"
+        except AmbiguousUnitError as e:
+            raise CsvFormatError(f"{file_name} : unknown unit: {e} " "Specify the unit (mmol/L or mg/dL).") from None
+        if chosen is None:
+            return None, None
+
+    for standard in blanks:
+        standard["unit"] = chosen
+    return chosen, source
+
+
 
 def _has_time_zone(raw: str, order: DateOrder | None) -> bool:
     try:
@@ -166,7 +195,7 @@ def _detect_delimiter(header_line: str) -> str:
     return ";" if header_line.count(";") > header_line.count(",") else ","
 
 
-def read_csv(path: str | Path, default_tz: TimeZoneChoice = None, date_order: DateOrder | None = None,) -> ReadResult:
+def read_csv(path: str | Path, default_tz: TimeZoneChoice = None, date_order: DateOrder | None = None, unit: str | None = None,) -> ReadResult:
     """ Lit un fichier CSV de glucomètre.
 
     Retourne toutes les lectures valides, triées par date, ainsi que la liste
@@ -210,6 +239,8 @@ def read_csv(path: str | Path, default_tz: TimeZoneChoice = None, date_order: Da
                 continue
             rows.append((reader.line_num, standard))
     
+    unit_used, unit_source = _decide_unit(rows, columns, unit, path.name)
+
     raw_dates = [standard["timestamp"] for _, standard in rows]
     if date_order is None:
         try:
@@ -222,7 +253,8 @@ def read_csv(path: str | Path, default_tz: TimeZoneChoice = None, date_order: Da
                 f"{path.name} : ambiguous dates such as {example!r}: day/month or "
                 "month/day? Specify the date order (day_first or month_first)."
             )
-    result = ReadResult(skipped_without_value=skipped, date_order=date_order)
+    result = ReadResult(skipped_without_value=skipped, date_order=date_order, unit=unit_used,
+        unit_source=unit_source,)
     for line, standard in rows:
         try:
             reading = parse_reading(standard, default_tz, date_order)

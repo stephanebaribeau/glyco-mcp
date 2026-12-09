@@ -69,6 +69,9 @@ Rules when using these tools:
 - If a tool says the dates are ambiguous (day/month or month/day), ask the
   person how their meter writes dates, using an example date from the
   error, then call the tool again with date_order. Never choose for them.
+- Likewise, if a tool says the unit is unknown, ask the person whether
+  their meter shows mmol/L or mg/dL, then call again with unit. Never
+  choose for them: a wrong unit multiplies every value by 18.
 - Times without a time zone are read as the local time of this computer.
 - Always reply in the person's language. Tool results are in English;
   translate them, including error messages and zone names.
@@ -137,6 +140,7 @@ def summarize_glucose_file(
     high: float = DEFAULT_THRESHOLDS.high,
     very_high: float = DEFAULT_THRESHOLDS.very_high,
     date_order: str | None = None,
+    unit: str | None = None,
 ) -> dict[str, Any]:
     """Read a glucose meter CSV file and return descriptive statistics.
 
@@ -155,7 +159,7 @@ def summarize_glucose_file(
         high: Hyperglycemia threshold in mmol/L (above = high).
         very_high: Level 2 hyperglycemia threshold in mmol/L (above = very high).
     """
-    loaded = _load(file_path, last_days, (very_low, low, high, very_high), date_order)
+    loaded = _load(file_path, last_days, (very_low, low, high, very_high), date_order, unit)
     return {
         "file": loaded.path.name,
         "summary": loaded.summary.to_dict(),
@@ -184,6 +188,7 @@ def create_report(
     high: float = DEFAULT_THRESHOLDS.high,
     very_high: float = DEFAULT_THRESHOLDS.very_high,
     date_order: str | None = None,
+    unit: str | None = None,
 ) -> dict[str, Any]:
     """Create a one-page printable report to bring to a medical appointment.
 
@@ -208,7 +213,7 @@ def create_report(
     if language not in LANGUAGES:
         raise ToolError(f"language must be one of {', '.join(LANGUAGES)}, got {language!r}")
 
-    loaded = _load(file_path, last_days, (very_low, low, high, very_high), date_order)
+    loaded = _load(file_path, last_days, (very_low, low, high, very_high), date_order, unit)
     s = loaded.summary
     findings = detect_findings(s)
     html = render_report(
@@ -248,6 +253,8 @@ class _Loaded:
     skipped_without_value: int = 0
     date_order: DateOrder | None = None
     local_time_assumed: int = 0
+    unit: str | None = None
+    unit_source: str | None = None
 
     def rejected_rows(self) -> dict[str, Any]:
         return {
@@ -264,6 +271,8 @@ class _Loaded:
         return {
             "date_order": self.date_order.value if self.date_order else None,
             "times_read_as_local_time": self.local_time_assumed,
+            "unit": self.unit,
+            "unit_source": self.unit_source,
         }
 
 def _load(
@@ -271,6 +280,7 @@ def _load(
     last_days: int | None,
     limits: tuple[float, float, float, float],
     date_order: str | None = None,
+    unit: str | None = None,
 ) -> _Loaded:
     """Find, read, filter and summarize a file. Shared by every tool.
 
@@ -298,7 +308,7 @@ def _load(
             ) from None
 
     try:
-        result = read_csv(path, default_tz=LOCAL, date_order=order)
+        result = read_csv(path, default_tz=LOCAL, date_order=order, unit=unit)
     except CsvFormatError as e:
         raise ToolError(str(e)) from None
 
@@ -315,7 +325,7 @@ def _load(
         cutoff = readings[-1].timestamp - timedelta(days=last_days)
         readings = [r for r in readings if r.timestamp > cutoff]
 
-    return _Loaded(path, summarize(readings, thresholds), result.errors, readings, result.skipped_without_value,result.date_order,result.local_time_assumed,)
+    return _Loaded(path, summarize(readings, thresholds), result.errors, readings, result.skipped_without_value,result.date_order,result.local_time_assumed,result.unit,result.unit_source,)
 
 
 def main() -> None:
