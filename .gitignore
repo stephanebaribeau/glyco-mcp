@@ -79,7 +79,7 @@ dist/
 *.egg
 .eggs/
 wheels/
-*.mbcp
+*.mcpb
 
 # Environnements virtuels
 .venv/
