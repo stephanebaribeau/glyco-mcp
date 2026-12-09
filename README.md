@@ -43,6 +43,7 @@ Claude finds your latest file, glyco-mcp computes the statistics, and Claude exp
 | One-page printable report for medical appointments (French and English), with charts | ✅ |
 | "Points to discuss" detected by fixed rules based on international targets | ✅ |
 | Native OneTouch Reveal export support | 🙋 [help wanted](https://github.com/stephanebaribeau/glyco-mcp/issues) |
+| Flexible reader: column names, date formats, units detected automatically | ✅ |
 | Continuous glucose monitors (Dexcom, FreeStyle Libre) | 📋 |
 | Nightscout integration | 📋 |
 
@@ -118,26 +119,26 @@ claude mcp list
 
 Open a new conversation and ask *"How is my blood sugar doing?"*. Allow the glyco tools when Claude asks for permission.
 
-## Supported CSV format
+## Supported files
+
+glyco-mcp reads CSV exports from most glucose meter apps, with no setup:
+
+- **Column names** in English or French: `Date`, `Time`, `Date/Time`, `Blood Glucose`, `Glycémie`, `BG`, `Meal Tag`, `Étiquette repas`, `Notes`… Other columns (insulin, carbs, serial number) are ignored.
+- **Dates** in most formats: `2026-11-01 07:15`, `01/11/2026 07:15`, `11/01/26 7:15 PM`, `01.11.2026 07:15`. Whether a date is day/month or month/day is detected from the whole file. **If the file cannot tell, glyco-mcp asks instead of guessing.**
+- **Units**: mmol/L or mg/dL, from a unit column, the column name (`Glucose (mg/dL)`), or the values themselves when there is no doubt. **If there is a doubt, glyco-mcp asks.**
+- **Times without a time zone** are read as your computer's local time, daylight saving time included.
+- **Mixed exports**: rows with no glucose value (insulin, carbs, activity) are skipped and counted, not treated as errors.
+- `LO` and `HI` readings, `,` or `;` as separator, decimal commas.
+
+Example:
 
 ```csv
-timestamp,value,unit,context,note
-2026-11-01T07:15:00-05:00,6.2,mmol/L,fasting,
-2026-11-01T14:00:00-05:00,8.9,mmol/L,after_meal,pizza
-2026-11-01T16:30:00-05:00,LO,mmol/L,before_meal,had orange juice
+Date;Heure;Glycémie (mmol/L);Étiquette repas
+01/11/2026;07:15;6,2;À jeun
+25/11/2026;18:30;8,4;Avant repas
 ```
 
-| Column | Required | Values |
-|---|---|---|
-| `timestamp` | yes | ISO 8601 date with a time zone offset (`-05:00`) |
-| `value` | yes | A number (`6.2` or `6,2`), or `LO` / `HI` |
-| `unit` | no | `mmol/L` (default) or `mg/dL` |
-| `context` | no | `fasting`, `before_meal`, `after_meal`, `bedtime` (French aliases such as `à jeun` and `coucher` are also accepted) |
-| `note` | no | Free text |
-
-The delimiter can be `,` or `;`, and column names are case-insensitive.
-
-Native support for meter-specific exports is coming. If you use a OneTouch meter, [you can help](https://github.com/stephanebaribeau/glyco-mcp/issues)!
+Is your export not recognized? [Open an issue](https://github.com/stephanebaribeau/glyco-mcp/issues) with an **anonymized** sample.
 
 ## Tools
 
