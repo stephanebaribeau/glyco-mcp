@@ -4,10 +4,32 @@ version = "0.4.0"
 description = "Serveur MCP pour analyser des données de glycémie avec l'IA"
 readme = "README.md"
 requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE.txt"]
+authors = [{ name = "Stephane Baribeau" }]
+keywords = ["mcp", "model-context-protocol", "claude", "diabetes", "blood-glucose", "health"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Healthcare Industry",
+    "Natural Language :: English",
+    "Natural Language :: French",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
 dependencies = ["mcp>=2.3,<3"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/stephanebaribeau/glyco-mcp"
+Repository = "https://github.com/stephanebaribeau/glyco-mcp"
+Issues = "https://github.com/stephanebaribeau/glyco-mcp/issues"
+Changelog = "https://github.com/stephanebaribeau/glyco-mcp/releases"
 
 [project.scripts]
 glyco-mcp = "glyco_mcp.server:main"
@@ -18,6 +40,9 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/glyco_mcp"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["data/", ".github/", ".vs/", "*.sln", "*.slnx", "*.pyproj", "main.py", "*.mcpb"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

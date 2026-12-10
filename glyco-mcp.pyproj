@@ -50,6 +50,7 @@
   <ItemGroup>
     <Content Include=".github\workflows\tests.yml" />
     <Content Include=".gitignore" />
+    <Content Include="LICENSE.txt" />
     <Content Include="manifest.json" />
     <Content Include=".mcpbignore" />
     <Content Include="pyproject.toml" />
