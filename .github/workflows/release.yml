@@ -1,0 +1,93 @@
+# Publishes a new version when a release is published on GitHub:
+#   1. runs the tests,
+#   2. checks that the release tag matches the version in pyproject.toml,
+#   3. publishes the Python package on PyPI (Trusted Publishing, no password),
+#   4. builds the .mcpb bundle and attaches it to the release.
+name: Release
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: pip install -e ".[dev]"
+      - run: pytest
+
+  build:
+    name: Build the Python package
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Check that the tag matches the version
+        run: |
+          TAG="${GITHUB_REF_NAME#v}"
+          VERSION=$(python -c "import re; print(re.search(r'^version\s*=\s*\"([^\"]+)\"', open('pyproject.toml').read(), re.M).group(1))")
+          echo "Release tag: $TAG / pyproject.toml: $VERSION"
+          if [ "$TAG" != "$VERSION" ]; then
+            echo "::error::The release tag (v$TAG) does not match pyproject.toml ($VERSION)."
+            exit 1
+          fi
+
+      - run: pip install build twine
+      - run: python -m build
+      - run: python -m twine check dist/*
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: python-package
+          path: dist/
+
+  publish-pypi:
+    name: Publish on PyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/glyco-mcp/
+    permissions:
+      id-token: write # lets GitHub prove its identity to PyPI (no password)
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: python-package
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  bundle:
+    name: Attach the .mcpb bundle to the release
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to add a file to the release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "lts/*"
+      - name: Build the bundle
+        run: |
+          npx --yes @anthropic-ai/mcpb validate manifest.json
+          npx --yes @anthropic-ai/mcpb pack . "glyco-mcp-${GITHUB_REF_NAME#v}.mcpb"
+      - name: Make sure no data or tests are in the bundle
+        run: |
+          if unzip -l glyco-mcp-*.mcpb | grep -E " (data|tests)/"; then
+            echo "::error::The bundle contains data/ or tests/ files"
+            exit 1
+          fi
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$GITHUB_REF_NAME" glyco-mcp-*.mcpb --clobber
