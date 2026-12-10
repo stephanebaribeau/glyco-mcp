@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.stephanebaribeau/glyco-mcp",
+  "title": "Glyco",
+  "description": "Analyze and explain blood glucose readings, and create reports for medical appointments.",
+  "repository": {
+    "url": "https://github.com/stephanebaribeau/glyco-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/stephanebaribeau/glyco-mcp",
+  "version": "0.4.2",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "glyco-mcp",
+      "version": "0.4.2",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "GLYCO_DATA_DIR",
+          "description": "Folder containing your glucose meter CSV exports (default: glyco-data in your home folder)",
+          "isRequired": false,
+          "format": "filepath",
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}
