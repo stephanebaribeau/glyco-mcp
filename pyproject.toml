@@ -1,6 +1,6 @@
 [project]
 name = "glyco-mcp"
-version = "0.4.1"
+version = "0.4.2"
 description = "MCP server that lets AI assistants like Claude analyze and explain blood glucose readings. Local-first. Not a medical device."
 readme = "README.md"
 requires-python = ">=3.10"
